@@ -2,14 +2,12 @@ package k8s
 
 import (
 	"context"
-	"path/filepath"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/client-go/util/homedir"
 
 	"github.com/thegostev/go-kubernetes-controllers/internal/types"
 	"github.com/thegostev/go-kubernetes-controllers/pkg/errors"
@@ -35,19 +33,9 @@ func NewClient(config *types.ClientConfig) (*Client, error) {
 	// Set defaults
 	config.SetDefaults()
 
-	// Determine kubeconfig path
-	kubeconfigPath := config.KubeconfigPath
-	if kubeconfigPath == "" {
-		kubeconfigPath = filepath.Join(homedir.HomeDir(), ".kube", "config")
-	}
-
-	logger.Debug().Str("kubeconfig", kubeconfigPath).Msg("loading kubeconfig")
-
-	// Load kubeconfig
-	clientConfig, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	clientConfig, err := LoadConfig(config)
 	if err != nil {
-		logger.Error().Err(err).Str("kubeconfig", kubeconfigPath).Msg("failed to load kubeconfig")
-		return nil, errors.NewConfigError("failed to load kubeconfig", err)
+		return nil, errors.NewConfigError("load Kubernetes config", err)
 	}
 
 	// Create clientset
@@ -93,12 +81,12 @@ func (c *Client) HealthCheck(ctx context.Context) error {
 	return nil
 }
 
-func NewConfigOrDie() *rest.Config {
-	// Use the default kubeconfig path
-	kubeconfigPath := filepath.Join(homedir.HomeDir(), ".kube", "config")
-	config, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
-	if err != nil {
-		panic(err)
+// LoadConfig uses the same kubeconfig loading rules as kubectl.
+func LoadConfig(config *types.ClientConfig) (*rest.Config, error) {
+	if config.InCluster {
+		return rest.InClusterConfig()
 	}
-	return config
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = config.KubeconfigPath
+	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).ClientConfig()
 }

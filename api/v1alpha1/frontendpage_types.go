@@ -34,6 +34,7 @@ type Component struct {
 
 // FrontendPageStatus defines the observed state of FrontendPage
 type FrontendPageStatus struct {
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// Phase represents the current phase of the frontend page
 	Phase string `json:"phase"`
 
@@ -123,11 +124,7 @@ func (in *Component) DeepCopy() *Component {
 func (in *Component) DeepCopyInto(out *Component) {
 	*out = *in
 	if in.Config != nil {
-		in, out := &in.Config, &out.Config
-		*out = make(map[string]interface{}, len(*in))
-		for key, val := range *in {
-			(*out)[key] = val
-		}
+		out.Config = runtime.DeepCopyJSON(in.Config)
 	}
 }
 

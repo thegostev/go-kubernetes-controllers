@@ -13,7 +13,6 @@ import (
 )
 
 // ListFrontendPages lists frontend pages in the specified namespace
-// (follows exact same pattern as ListDeployments)
 func (c *Client) ListFrontendPages(ctx context.Context, options *types.ListOptions) (*v1alpha1.FrontendPageList, error) {
 	logger := c.logger.With().Str("operation", "list-frontendpages").Logger()
 
@@ -59,7 +58,7 @@ func (c *Client) ListFrontendPages(ctx context.Context, options *types.ListOptio
 
 	// Convert to typed list
 	frontendPageList := &v1alpha1.FrontendPageList{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(unstructuredList.Object, frontendPageList); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(unstructuredList.UnstructuredContent(), frontendPageList); err != nil {
 		logger.Error().Err(err).Msg("failed to convert unstructured list")
 		return nil, errors.NewConnectionError("failed to convert unstructured list", err)
 	}

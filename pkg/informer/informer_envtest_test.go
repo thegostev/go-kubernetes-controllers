@@ -59,18 +59,12 @@ func TestInformerReceivesDeploymentEvents(t *testing.T) {
 	inf, err := NewInformer(clientset, informerConfig)
 	g.Expect(err).ToNot(HaveOccurred())
 
-	// Create a new context for the informer
-	informerCtx, informerCancel := context.WithCancel(context.Background())
-	defer informerCancel()
-
-	// Start informer in a goroutine
-	errChan := make(chan error, 1)
-	go func() {
-		errChan <- inf.Start(informerCtx)
+	g.Expect(inf.Start(ctx)).To(Succeed())
+	defer func() {
+		stopCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		g.Expect(inf.Stop(stopCtx)).To(Succeed())
 	}()
-
-	// Give the informer time to sync
-	time.Sleep(3 * time.Second)
 
 	// Create a deployment
 	dep := &appsv1.Deployment{
@@ -92,33 +86,10 @@ func TestInformerReceivesDeploymentEvents(t *testing.T) {
 	_, err = clientset.AppsV1().Deployments("default").Create(ctx, dep, metav1.CreateOptions{})
 	g.Expect(err).ToNot(HaveOccurred())
 
-	// Wait for the event to be processed
-	time.Sleep(2 * time.Second)
-
-	// Check that the deployment is in the cache
-	deployments, err := inf.ListDeployments()
-	g.Expect(err).ToNot(HaveOccurred())
-	g.Expect(deployments).ToNot(BeEmpty())
-	found := false
-	for _, d := range deployments {
-		if d.Name == "test-deployment" {
-			found = true
-		}
-	}
-	g.Expect(found).To(BeTrue())
-
-	// Stop the informer
-	informerCancel()
-
-	// Wait for informer to stop
-	select {
-	case err := <-errChan:
-		if err != nil {
-			t.Logf("informer stopped with error: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Log("informer stop timeout")
-	}
+	g.Eventually(func() bool {
+		got, err := inf.GetDeployment(dep.Namespace, dep.Name)
+		return err == nil && got.Name == dep.Name
+	}, 5*time.Second, 100*time.Millisecond).Should(BeTrue())
 }
 
 func int32Ptr(i int32) *int32 { return &i }
