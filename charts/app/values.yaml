@@ -2,9 +2,9 @@
 replicaCount: 1
 
 image:
-  repository: yourusername/go-kubernetes-controllers
+  repository: ""
   pullPolicy: IfNotPresent
-  tag: "latest"
+  tag: ""
 
 imagePullSecrets: []
 nameOverride: ""
@@ -17,13 +17,19 @@ serviceAccount:
 
 podAnnotations: {}
 
-podSecurityContext: {}
+rbac:
+  create: true
 
-securityContext: {}
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
 
-service:
-  type: ClusterIP
-  port: 8080
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
 
 resources:
   limits:
@@ -32,12 +38,6 @@ resources:
   requests:
     cpu: 250m
     memory: 256Mi
-
-autoscaling:
-  enabled: false
-  minReplicas: 1
-  maxReplicas: 100
-  targetCPUUtilizationPercentage: 80
 
 nodeSelector: {}
 
@@ -48,4 +48,4 @@ affinity: {}
 # Application specific configuration
 config:
   logLevel: "info"
-  port: 8080 
+  port: 8080

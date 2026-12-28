@@ -1,0 +1,34 @@
+{{- if .Values.rbac.create }}
+{{- $name := include "go-kubernetes-controllers.fullname" . }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["go-k8s-ctrl-leader-election"]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ required "Set serviceAccount.name when reusing an account" (ternary (include "go-kubernetes-controllers.serviceAccountName" .) .Values.serviceAccount.name .Values.serviceAccount.create) }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
