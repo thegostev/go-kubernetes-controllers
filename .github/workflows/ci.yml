@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,7 +31,25 @@ jobs:
           assets=$(setup-envtest use -p path 1.28.x)
           KUBEBUILDER_ASSETS="$assets" make integration
       - run: make docker-build
-      - run: docker run --rm go-kubernetes-controllers:dev server --help
+      - name: Run the onboarding lab in kind
+        timeout-minutes: 8
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/lab-config"
+          kind create cluster --name controller-lab --kubeconfig "$KUBECONFIG"
+          trap 'kind delete cluster --name controller-lab' EXIT
+          kind load docker-image go-kubernetes-controllers:dev --name controller-lab
+          helm install demo charts/app --namespace demo --create-namespace \
+            --set image.repository=go-kubernetes-controllers,image.tag=dev --wait
+          ./controller list -n demo | grep 'demo-go-kubernetes-controllers'
+          kubectl apply -f config/crd
+          kubectl wait --for=condition=Established crd/frontendpages.frontend.thegostev.com
+          kubectl apply -f config/samples
+          ./controller server -n default --disable-leader-election --frontend-pages &
+          pid=$!
+          kubectl wait --for=jsonpath='{.status.phase}'=Observed frontendpage/example-dashboard -n default --timeout=60s
+          ./controller frontendpage list -n default | grep 'example-dashboard.*3 components.*Observed'
+          kill "$pid"
+          kubectl -n demo logs deploy/demo-go-kubernetes-controllers | grep 'Reconciling Deployment'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: controller-linux-amd64
