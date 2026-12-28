@@ -37,13 +37,17 @@ func displayDeployments(out io.Writer, deployments *appsv1.DeploymentList) error
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAMESPACE\tNAME\tREADY")
+	if _, err := fmt.Fprintln(w, "NAMESPACE\tNAME\tREADY"); err != nil {
+		return err
+	}
 	for _, d := range deployments.Items {
 		desired := int32(1)
 		if d.Spec.Replicas != nil {
 			desired = *d.Spec.Replicas
 		}
-		fmt.Fprintf(w, "%s\t%s\t%d/%d\n", d.Namespace, d.Name, d.Status.ReadyReplicas, desired)
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%d/%d\n", d.Namespace, d.Name, d.Status.ReadyReplicas, desired); err != nil {
+			return err
+		}
 	}
 	return w.Flush()
 }

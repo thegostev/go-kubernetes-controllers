@@ -30,9 +30,13 @@ var listFrontendPageCmd = &cobra.Command{
 			return err
 		}
 		out := cmd.OutOrStdout()
-		fmt.Fprintf(out, "Found %d FrontendPage(s) in %s\n", len(pages.Items), namespace)
+		if _, err := fmt.Fprintf(out, "Found %d FrontendPage(s) in %s\n", len(pages.Items), namespace); err != nil {
+			return err
+		}
 		for _, page := range pages.Items {
-			fmt.Fprintf(out, "%s\t%s\t%d components\t%s\n", page.Name, page.Spec.Title, len(page.Spec.Components), page.Status.Phase)
+			if _, err := fmt.Fprintf(out, "%s\t%s\t%d components\t%s\n", page.Name, page.Spec.Title, len(page.Spec.Components), page.Status.Phase); err != nil {
+				return err
+			}
 		}
 		return nil
 	},
