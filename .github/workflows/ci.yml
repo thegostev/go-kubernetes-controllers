@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
-      - run: go mod tidy -diff
+      - run: go mod tidy -diff && go mod verify
       - run: test -z "$(gofmt -l .)"
       - run: make check chart
       - run: go test -race ./...
@@ -27,15 +27,16 @@ jobs:
           version: v2.16.0
       - name: Test against a local Kubernetes API
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@9bde55fd9c4c67c87cf93192dc7fe3f5440f6d4a
-          assets=$(setup-envtest use -p path 1.28.x)
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@18149e6fafab1fe3966fd13a65c1d4273558afef
+          assets=$(setup-envtest use -p path 1.37.0)
           KUBEBUILDER_ASSETS="$assets" make integration
       - run: make docker-build
       - name: Run the onboarding lab in kind
         timeout-minutes: 8
         run: |
           export KUBECONFIG="$RUNNER_TEMP/lab-config"
-          kind create cluster --name controller-lab --kubeconfig "$KUBECONFIG"
+          kind create cluster --name controller-lab --kubeconfig "$KUBECONFIG" \
+            --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
           trap 'kind delete cluster --name controller-lab' EXIT
           kind load docker-image go-kubernetes-controllers:dev --name controller-lab
           helm install demo charts/app --namespace demo --create-namespace \
@@ -54,28 +55,3 @@ jobs:
         with:
           name: controller-linux-amd64
           path: controller
-
-  resolve-modules:
-    if: github.event.pull_request.number == 14
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.26.x'
-      - name: Resolve matched Kubernetes dependencies
-        run: |
-          go mod edit -go=1.26.0 -require=sigs.k8s.io/controller-runtime@v0.25.3
-          for dep in api apimachinery client-go apiextensions-apiserver apiserver component-base; do
-            go mod edit -require=k8s.io/$dep@v0.37.4
-          done
-          go mod tidy
-          go mod verify
-          echo BEGIN_MODULE
-          cat go.mod
-          echo BEGIN_SUMS
-          cat go.sum
-          echo END_SUMS
-          go build ./...

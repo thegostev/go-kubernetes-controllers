@@ -116,7 +116,7 @@ func (i *Informer) Start(ctx context.Context) error {
 	go func() {
 		defer i.wg.Done()
 		defer stop()
-		i.informer.Run(ctx.Done())
+		i.informer.RunWithContext(ctx)
 	}()
 
 	// Wait for cache sync

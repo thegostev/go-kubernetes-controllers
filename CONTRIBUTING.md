@@ -7,4 +7,6 @@
 
 For concurrency changes, run `go test -race ./...`. For chart changes, run `make chart`.
 
+When upgrading [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime#compatibility), match the Kubernetes libraries, envtest and kind to the same Kubernetes minor release.
+
 Keep examples anonymous. Never commit a kubeconfig, an access token or internal links.

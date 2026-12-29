@@ -1,5 +1,4 @@
 //go:build integration
-// +build integration
 
 package informer
 
@@ -73,7 +72,7 @@ func TestInformerReceivesDeploymentEvents(t *testing.T) {
 			Namespace: "default",
 		},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: int32Ptr(1),
+			Replicas: new(int32(1)),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{"app": "test"},
 			},
@@ -91,5 +90,3 @@ func TestInformerReceivesDeploymentEvents(t *testing.T) {
 		return err == nil && got.Name == dep.Name
 	}, 5*time.Second, 100*time.Millisecond).Should(BeTrue())
 }
-
-func int32Ptr(i int32) *int32 { return &i }
