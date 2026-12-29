@@ -54,3 +54,28 @@ jobs:
         with:
           name: controller-linux-amd64
           path: controller
+
+  resolve-modules:
+    if: github.event.pull_request.number == 14
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+      - name: Resolve matched Kubernetes dependencies
+        run: |
+          go mod edit -go=1.26.0 -require=sigs.k8s.io/controller-runtime@v0.25.3
+          for dep in api apimachinery client-go apiextensions-apiserver apiserver component-base; do
+            go mod edit -require=k8s.io/$dep@v0.37.4
+          done
+          go mod tidy
+          go mod verify
+          echo BEGIN_MODULE
+          cat go.mod
+          echo BEGIN_SUMS
+          cat go.sum
+          echo END_SUMS
+          go build ./...
