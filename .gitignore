@@ -18,6 +18,7 @@
 go.work
 
 # Build artifacts
+/controller
 
 # IDE and editor files
 .vscode/
@@ -61,6 +62,3 @@ charts/index.yaml
 
 # CI/CD artifacts
 dist/
-
-# Negation rule
-!pkg/controller/ 

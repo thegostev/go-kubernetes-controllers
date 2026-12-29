@@ -13,20 +13,17 @@ import (
 
 	"github.com/thegostev/go-kubernetes-controllers/internal/types"
 	"github.com/thegostev/go-kubernetes-controllers/pkg/informer"
-	"github.com/thegostev/go-kubernetes-controllers/pkg/k8s"
 )
 
 var (
-	watchNamespace string
-	watchResync    time.Duration
-	watchWorkers   int
-	inCluster      bool
+	watchResync  time.Duration
+	watchWorkers int
 )
 
 var watchCmd = &cobra.Command{
 	Use:   "watch",
 	Short: "Watch Kubernetes deployments",
-	Long:  `Watch deployment events using Kubernetes informer`,
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return watchDeployments()
 	},
@@ -35,14 +32,7 @@ var watchCmd = &cobra.Command{
 func watchDeployments() error {
 	logger := log.With().Str("component", "watch-command").Logger()
 
-	// Create client configuration
-	clientConfig := &types.ClientConfig{
-		KubeconfigPath: kubeconfig,
-		Timeout:        timeout,
-	}
-
-	// Initialize Kubernetes client
-	client, err := k8s.NewClient(clientConfig)
+	client, err := newClient()
 	if err != nil {
 		logger.Error().Err(err).Msg("failed to create kubernetes client")
 		return fmt.Errorf("failed to create kubernetes client: %w", err)
@@ -50,7 +40,7 @@ func watchDeployments() error {
 
 	// Create informer configuration
 	informerConfig := &types.InformerConfig{
-		Namespace:    watchNamespace,
+		Namespace:    namespace,
 		ResyncPeriod: watchResync,
 		Workers:      watchWorkers,
 	}
@@ -62,19 +52,8 @@ func watchDeployments() error {
 		return fmt.Errorf("failed to create informer: %w", err)
 	}
 
-	// Create context with cancellation
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-
-	// Handle shutdown signals
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-
-	go func() {
-		sig := <-sigChan
-		logger.Info().Str("signal", sig.String()).Msg("received shutdown signal")
-		cancel()
-	}()
 
 	// Start informer
 	if err := inf.Start(ctx); err != nil {
@@ -104,8 +83,6 @@ func init() {
 	rootCmd.AddCommand(watchCmd)
 
 	// Add flags
-	watchCmd.Flags().StringVar(&watchNamespace, "namespace", "default", "Namespace to watch")
 	watchCmd.Flags().DurationVar(&watchResync, "resync", 10*time.Minute, "Resync period")
 	watchCmd.Flags().IntVar(&watchWorkers, "workers", 2, "Number of event workers")
-	watchCmd.Flags().BoolVar(&inCluster, "in-cluster", false, "Use in-cluster authentication")
 }

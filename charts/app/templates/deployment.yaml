@@ -5,9 +5,7 @@ metadata:
   labels:
     {{- include "go-kubernetes-controllers.labels" . | nindent 4 }}
 spec:
-  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
-  {{- end }}
   selector:
     matchLabels:
       {{- include "go-kubernetes-controllers.selectorLabels" . | nindent 6 }}
@@ -31,32 +29,35 @@ spec:
         - name: {{ .Chart.Name }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: {{ printf "%s:%s" (required "Set image.repository" .Values.image.repository) (required "Set image.tag" .Values.image.tag) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
-            - name: http
+            - name: probes
               containerPort: {{ .Values.config.port }}
               protocol: TCP
           livenessProbe:
             httpGet:
-              path: /
-              port: http
+              path: /healthz
+              port: probes
             initialDelaySeconds: 30
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /
-              port: http
+              path: /readyz
+              port: probes
             initialDelaySeconds: 5
             periodSeconds: 5
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           args:
             - server
-            - --port
-            - {{ .Values.config.port | quote }}
+            - --in-cluster
+            - --namespace
+            - {{ .Release.Namespace | quote }}
+            - --health-probe-bind-address
+            - ":{{ .Values.config.port }}"
             - --log-level
-            - {{ .Values.config.logLevel }}
+            - {{ .Values.config.logLevel | quote }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -68,4 +69,4 @@ spec:
       {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
-      {{- end }} 
+      {{- end }}

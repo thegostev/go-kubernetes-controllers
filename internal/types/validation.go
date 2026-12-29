@@ -39,6 +39,7 @@ func (o *ListOptions) SetDefaults() {
 
 // ClientConfig represents Kubernetes client configuration
 type ClientConfig struct {
+	InCluster      bool          `json:"inCluster"`
 	KubeconfigPath string        `json:"kubeconfigPath"`
 	Timeout        time.Duration `json:"timeout"`
 }

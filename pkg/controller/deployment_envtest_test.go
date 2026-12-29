@@ -9,118 +9,110 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
-	"sigs.k8s.io/controller-runtime/pkg/event"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
-	"sigs.k8s.io/controller-runtime/pkg/source"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-func TestDeploymentEventLogging(t *testing.T) {
-	testEnv := &envtest.Environment{}
-	cfg, err := testEnv.Start()
+func TestDeploymentReconciliation(t *testing.T) {
+	env := &envtest.Environment{}
+	cfg, err := env.Start()
 	if err != nil {
-		t.Fatalf("failed to start envtest: %v", err)
+		t.Fatal(err)
 	}
-	defer func() { _ = testEnv.Stop() }()
+	defer func() {
+		if err := env.Stop(); err != nil {
+			t.Error(err)
+		}
+	}()
 
-	s := runtime.NewScheme()
-	_ = scheme.AddToScheme(s)
-	_ = appsv1.AddToScheme(s)
-	_ = corev1.AddToScheme(s)
-
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: s})
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Metrics: metrics.Options{BindAddress: "0"}})
 	if err != nil {
-		t.Fatalf("failed to create manager: %v", err)
+		t.Fatal(err)
 	}
 
-	eventCh := make(chan string, 10)
-	handler := handler.Funcs{
-		CreateFunc: func(ctx context.Context, e event.CreateEvent, q workqueue.RateLimitingInterface) {
-			eventCh <- "created"
-		},
-		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q workqueue.RateLimitingInterface) {
-			eventCh <- "updated"
-		},
-		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q workqueue.RateLimitingInterface) {
-			eventCh <- "deleted"
-		},
-		GenericFunc: func(ctx context.Context, e event.GenericEvent, q workqueue.RateLimitingInterface) {
-			eventCh <- "generic"
-		},
-	}
-
-	c, err := controller.New("deployment-event-test", mgr, controller.Options{
-		Reconciler: &DeploymentReconciler{Client: mgr.GetClient()},
-	})
-	if err != nil {
-		t.Fatalf("failed to build controller: %v", err)
-	}
-	if err := c.Watch(source.Kind(mgr.GetCache(), &appsv1.Deployment{}), handler); err != nil {
-		t.Fatalf("failed to set up watch: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = mgr.Start(ctx) }()
-
-	k8sClient := mgr.GetClient()
-	ns := "default"
+	labels := map[string]string{"app": "test"}
 	deploy := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-deploy", Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: "test-deploy", Namespace: "default"},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: int32Ptr(1),
-			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "test"}},
+			Replicas: new(int32(1)),
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "test"}},
-				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "nginx", Image: "nginx"}}},
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "web", Image: "nginx"}}},
 			},
 		},
 	}
-	if err := k8sClient.Create(ctx, deploy); err != nil {
-		t.Fatalf("failed to create deployment: %v", err)
-	}
-
-	// Wait for create event
-	if err := waitForEvent(eventCh, "created"); err != nil {
-		t.Fatalf("create event not logged: %v", err)
-	}
-
-	// Update deployment
-	deploy.Spec.Replicas = int32Ptr(2)
-	if err := k8sClient.Update(ctx, deploy); err != nil {
-		t.Fatalf("failed to update deployment: %v", err)
-	}
-	if err := waitForEvent(eventCh, "updated"); err != nil {
-		t.Fatalf("update event not logged: %v", err)
-	}
-
-	// Delete deployment
-	if err := k8sClient.Delete(ctx, deploy); err != nil {
-		t.Fatalf("failed to delete deployment: %v", err)
-	}
-	if err := waitForEvent(eventCh, "deleted"); err != nil {
-		t.Fatalf("delete event not logged: %v", err)
-	}
-}
-
-func waitForEvent(ch <-chan string, want string) error {
-	timeout := time.After(5 * time.Second)
-	for {
+	key := client.ObjectKeyFromObject(deploy)
+	k8s := mgr.GetClient()
+	// A watch can coalesce events. Check the state the reconciler actually reads.
+	observed := make(chan int32, 4)
+	const deleted int32 = -1
+	observe := reconcile.Func(func(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+		if req.NamespacedName != key {
+			return ctrl.Result{}, nil
+		}
+		var current appsv1.Deployment
+		replicas := deleted
+		if err := k8s.Get(ctx, key, &current); err == nil {
+			replicas = *current.Spec.Replicas
+		} else if !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, err
+		}
 		select {
-		case got := <-ch:
-			if got == want {
-				return nil
+		case observed <- replicas:
+		case <-ctx.Done():
+		}
+		return ctrl.Result{}, nil
+	})
+	if err := ctrl.NewControllerManagedBy(mgr).For(&appsv1.Deployment{}).Complete(observe); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := mgr.Start(ctx); err != nil {
+			t.Errorf("manager: %v", err)
+		}
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor := func(want int32) {
+		t.Helper()
+		for {
+			select {
+			case got := <-observed:
+				if got == want {
+					return
+				}
+			case <-done:
+				t.Fatalf("manager stopped before observing %d", want)
+			case <-ctx.Done():
+				t.Fatalf("waiting for %d: %v", want, ctx.Err())
 			}
-		case <-timeout:
-			return context.DeadlineExceeded
 		}
 	}
-}
 
-func int32Ptr(i int32) *int32 { return &i }
+	if err := k8s.Create(ctx, deploy); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(1)
+	deploy.Spec.Replicas = new(int32(2))
+	if err := k8s.Update(ctx, deploy); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(2)
+	if err := k8s.Delete(ctx, deploy); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(deleted)
+}

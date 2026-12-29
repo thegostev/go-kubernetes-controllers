@@ -36,11 +36,11 @@ type Informer struct {
 func NewInformer(clientset *kubernetes.Clientset, config *types.InformerConfig) (*Informer, error) {
 	logger := log.With().Str("component", "informer").Logger()
 
+	config.SetDefaults()
 	if err := config.Validate(); err != nil {
 		logger.Error().Err(err).Msg("invalid informer configuration")
 		return nil, errors.NewConfigError("invalid informer configuration", err)
 	}
-	config.SetDefaults()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	eventQueue := make(chan types.Event, config.EventBufferSize)
@@ -100,6 +100,8 @@ func NewInformer(clientset *kubernetes.Clientset, config *types.InformerConfig) 
 func (i *Informer) Start(ctx context.Context) error {
 	i.logger.Info().Msg("starting informer")
 
+	stop := context.AfterFunc(ctx, i.cancel)
+	ctx = i.ctx
 	// Start event workers
 	for _, worker := range i.workers {
 		i.wg.Add(1)
@@ -110,8 +112,11 @@ func (i *Informer) Start(ctx context.Context) error {
 	}
 
 	// Start informer
+	i.wg.Add(1)
 	go func() {
-		i.informer.Run(ctx.Done())
+		defer i.wg.Done()
+		defer stop()
+		i.informer.RunWithContext(ctx)
 	}()
 
 	// Wait for cache sync
@@ -127,7 +132,6 @@ func (i *Informer) Start(ctx context.Context) error {
 func (i *Informer) Stop(ctx context.Context) error {
 	i.logger.Info().Msg("stopping informer")
 	i.cancel()
-	close(i.eventQueue)
 	done := make(chan struct{})
 	go func() {
 		i.wg.Wait()
@@ -197,7 +201,13 @@ func (i *Informer) handleUpdate(oldObj, newObj interface{}) {
 
 // handleDelete handles deployment delete events
 func (i *Informer) handleDelete(obj interface{}) {
-	deployment := obj.(*appsv1.Deployment)
+	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = tombstone.Obj
+	}
+	deployment, ok := obj.(*appsv1.Deployment)
+	if !ok {
+		return
+	}
 	event := types.Event{
 		Type:      "delete",
 		Namespace: deployment.Namespace,

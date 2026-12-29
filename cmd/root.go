@@ -1,38 +1,57 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/thegostev/go-kubernetes-controllers/internal/types"
+	"github.com/thegostev/go-kubernetes-controllers/pkg/k8s"
 )
 
-var logLevel string
+var (
+	namespace, logLevel string
+	config              types.ClientConfig
+)
 
 var rootCmd = &cobra.Command{
-	Use:   "k8s-controller-tutorial",
-	Short: "A brief description of your application",
-	Long:  `A longer description that spans multiple lines and likely contains examples and usage of using your application.`,
+	Use:          "controller",
+	Short:        "Inspect Kubernetes Deployments in one namespace",
+	SilenceUsage: true,
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if len(validation.IsDNS1123Label(namespace)) > 0 {
+			return fmt.Errorf("invalid namespace %q", namespace)
+		}
+		level, err := zerolog.ParseLevel(strings.ToLower(logLevel))
+		if err != nil || level < zerolog.TraceLevel || level > zerolog.ErrorLevel {
+			return fmt.Errorf("invalid log level %q", logLevel)
+		}
+		zerolog.SetGlobalLevel(level)
+		return config.Validate()
+	},
 }
 
 func Execute() {
-	level := zerolog.InfoLevel
-	if parsed, err := zerolog.ParseLevel(strings.ToLower(logLevel)); err == nil {
-		level = parsed
-	} else {
-		log.Warn().Str("level", logLevel).Msg("Invalid level, using info")
-	}
-	zerolog.SetGlobalLevel(level)
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: "2006-01-02T15:04:05Z07:00"})
-
+	log.Logger = log.Output(os.Stderr)
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&logLevel, "log-level", "info", "Set log level: trace, debug, info, warn, error")
-	rootCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+	flags := rootCmd.PersistentFlags()
+	flags.StringVarP(&namespace, "namespace", "n", "default", "Namespace to inspect")
+	flags.StringVar(&config.KubeconfigPath, "kubeconfig", "", "Path to a kubeconfig file")
+	flags.BoolVar(&config.InCluster, "in-cluster", false, "Use the pod service account")
+	rootCmd.MarkFlagsMutuallyExclusive("kubeconfig", "in-cluster")
+	flags.StringVar(&logLevel, "log-level", "info", "Log level (trace, debug, info, warn, error)")
+}
+
+func newClient() (*k8s.Client, error) {
+	return k8s.NewClient(&config)
 }
